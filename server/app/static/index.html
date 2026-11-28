@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WayHome</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23f59e0b'/><text x='50' y='68' font-size='56' text-anchor='middle'>🏠</text></svg>">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- LOGIN -->
+<section id="auth" hidden>
+  <div class="authbox">
+    <div class="brand"><span class="logo">🏠</span><div><h1>WayHome</h1><p>See where your children are and when they'll arrive.</p></div></div>
+    <div class="card">
+      <div class="tabs"><button data-mode="login" class="on">Log in</button><button data-mode="register">Create family account</button></div>
+      <form id="authForm">
+        <div id="famRow" hidden><label>Family name</label><input id="aFamily" placeholder="e.g. Khan Family" maxlength="100"></div>
+        <label>Email</label><input id="aEmail" type="email" autocomplete="username" required>
+        <label>Password</label><input id="aPass" type="password" autocomplete="current-password" minlength="6" required>
+        <button class="btn blue wide" id="authBtn">Log in</button>
+        <div class="err" id="authErr"></div>
+      </form>
+    </div>
+    <p class="muted center">Only you (the parent) log in here. Children use the WayHome Android app.</p>
+  </div>
+</section>
+
+<!-- DASHBOARD -->
+<section id="app" hidden>
+  <header class="top">
+    <span class="logo">🏠</span><h1>WayHome</h1><span class="sub" id="famName"></span>
+    <div class="right">
+      <span class="pill" id="livePill"><span class="live"></span>Live</span>
+      <button class="pill" id="codeBtn">👨‍👩‍👧 Family code</button>
+      <button class="pill" id="logoutBtn">Log out</button>
+    </div>
+  </header>
+
+  <div class="sosbar" id="sosBar" hidden></div>
+
+  <div class="grid">
+    <aside class="col">
+      <div class="card grow">
+        <h2>👧 Children <span class="n" id="kidCount"></span></h2>
+        <div id="kids"></div>
+        <div class="stack">
+          <button class="btn blue" id="broadcastBtn">📣 Message all children</button>
+          <button class="btn" id="addKidBtn">➕ Add a child (pair phone)</button>
+          <button class="btn" id="placesBtn">📍 Places (Home, School…)</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="card mapcard">
+      <div id="map"></div>
+      <div class="maphint" id="mapHint" hidden></div>
+      <div class="legend">━ path today &nbsp; ┅ direct line to destination &nbsp; ◌ place zones</div>
+    </main>
+
+    <aside class="col">
+      <div class="card grow" id="detail"></div>
+    </aside>
+  </div>
+</section>
+
+<div class="shade" id="shade" hidden><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

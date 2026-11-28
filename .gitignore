@@ -1,0 +1,19 @@
+# Python
+server/.venv/
+__pycache__/
+*.pyc
+server/wayhome.db
+server/tests/.demo_token
+server/tests/.test_cid
+
+# Android (build output and signing key stay on this PC only)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/*.keystore
+android/*.png
+
+# misc
+*.log
+.env
