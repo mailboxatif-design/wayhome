@@ -17,8 +17,9 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
-from .db import Child, Event, Family, Message, Ping, Place, SessionLocal, delete_child_data, init_db, utcnow
-from .tracking import apply_pings, iso, status_of
+from .db import (Child, Event, Family, LocateRequest, Message, Ping, Place, SessionLocal, delete_child_data,
+                 init_db, utcnow)
+from .tracking import apply_pings, haversine, iso, status_of
 
 CONFIG_PROBLEMS: List[str] = []
 SECRET = os.getenv("SECRET_KEY") or ""
@@ -189,6 +190,9 @@ def overview(fam: Family = Depends(parent_family), db: Session = Depends(get_db)
     since_day = utcnow() - dt.timedelta(hours=24)
     for c in children:
         st = status_of(db, c, places)
+        # straight-line distance (metres) from each place, for "≈ 850 yards from School"
+        st["dist"] = {str(p.id): round(haversine(c.last_lat, c.last_lon, p.lat, p.lon))
+                      for p in places} if c.last_lat is not None else {}
         st["unread"] = db.query(Message).filter(Message.child_id == c.id, Message.sender == "child",
                                                 Message.read_by_parent.is_(False)).count()
         kids.append(st)
@@ -201,7 +205,9 @@ def overview(fam: Family = Depends(parent_family), db: Session = Depends(get_db)
                                               Message.acked.is_(False), Message.created_at >= since_day)).all():
         alerts.insert(0, {"level": "sos", "child_id": m.child_id, "message_id": m.id, "lat": m.lat, "lon": m.lon,
                           "at": iso(m.created_at), "text": f"🆘 SOS from {names.get(m.child_id, 'a child')}: {m.text}"})
+    lr = db.get(LocateRequest, fam.id)
     return {
+        "locating_until": iso(lr.until) if lr and lr.until > utcnow() else None,
         "family": {"name": fam.name, "code": fam.code[:3] + "-" + fam.code[3:]},
         "places": [{"id": p.id, "name": p.name, "kind": p.kind, "lat": p.lat, "lon": p.lon, "radius": p.radius} for p in places],
         "children": kids, "alerts": alerts, "server_time": iso(utcnow()),
@@ -221,9 +227,26 @@ def delete_account(body: DeleteAccountIn, fam: Family = Depends(parent_family), 
         delete_child_data(db, cid)
     db.execute(delete(Message).where(Message.family_id == fam.id))
     db.execute(delete(Place).where(Place.family_id == fam.id))
+    db.execute(delete(LocateRequest).where(LocateRequest.family_id == fam.id))
     db.execute(delete(Family).where(Family.id == fam.id))
     db.commit()
     return {"ok": True}
+
+
+LOCATE_SECONDS = 180
+
+
+@app.post("/api/locate-all")
+def locate_all(fam: Family = Depends(parent_family), db: Session = Depends(get_db)):
+    """Refresh button: ask every phone to send a fresh location at its next check-in, then every few seconds."""
+    until = utcnow() + dt.timedelta(seconds=LOCATE_SECONDS)
+    lr = db.get(LocateRequest, fam.id)
+    if lr:
+        lr.until = until
+    else:
+        db.add(LocateRequest(family_id=fam.id, until=until))
+    db.commit()
+    return {"until": iso(until)}
 
 
 @app.post("/api/family/new-code")
@@ -425,7 +448,10 @@ def _device_view(db: Session, child: Child, after_msg_id: int) -> dict:
                                                 Message.id > after_msg_id)
                           .order_by(Message.id).limit(100)).all()
         msgs = [msg_json(m, {child.id: child.name}) for m in rows]
+    lr = db.get(LocateRequest, child.family_id) if child.approved else None
+    locate_s = int((lr.until - utcnow()).total_seconds()) if lr and lr.until > utcnow() else 0
     return {"approved": child.approved, "name": child.name, "family": fam.name if fam else "",
+            "locate_s": locate_s,
             "status": status_of(db, child, places), "messages": msgs, "server_time": iso(utcnow())}
 
 

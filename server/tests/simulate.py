@@ -97,6 +97,18 @@ call("POST", "/api/device/sync", {"pings": [{"lat": SCHOOL[0], "lon": SCHOOL[1],
 st2 = call("GET", "/api/overview", token=tok)["children"][0]
 check("still in transit", st2["state"] == "transit")
 
+print("Distance + Refresh")
+ov = call("GET", "/api/overview", token=tok)
+k0 = ov["children"][0]
+school_id = str([p for p in ov["places"] if p["kind"] == "school"][0]["id"])
+check("distance from School given in metres", 1500 < k0["dist"][school_id] < 3000, k0["dist"])
+s = call("POST", "/api/device/sync", {"pings": []}, device=dev)
+check("no locate request before Refresh", s["locate_s"] == 0)
+call("POST", "/api/locate-all", {}, tok)
+s = call("POST", "/api/device/sync", {"pings": []}, device=dev)
+check("phone told to send location now (~180 s window)", 150 < s["locate_s"] <= 180, s["locate_s"])
+check("dashboard shows 'asking phones'", call("GET", "/api/overview", token=tok)["locating_until"] is not None)
+
 print("Chat + broadcast + SOS")
 call("POST", "/api/messages", {"child_id": kid["id"], "text": "Come straight home"}, tok)
 call("POST", "/api/messages", {"child_id": None, "text": "Dinner at 7"}, tok)

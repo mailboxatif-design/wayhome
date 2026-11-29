@@ -143,7 +143,9 @@ class TrackingService : Service(), LocationListener {
         // Accept a rough first position (up to 2 km) so parents see something at once; after that only good fixes.
         val limit = if (prev == null) 2000f else 250f
         if (loc.hasAccuracy() && loc.accuracy > limit) return
-        if (prev != null && prev.hasAccuracy() && prev.accuracy > 250 && (!loc.hasAccuracy() || loc.accuracy < prev.accuracy)) {
+        if (forceNextFix) {
+            forceNextFix = false  // parent asked for a fresh position: send it even if the child hasn't moved
+        } else if (prev != null && prev.hasAccuracy() && prev.accuracy > 250 && (!loc.hasAccuracy() || loc.accuracy < prev.accuracy)) {
             // the first position was rough and this one is better: always take it
         } else if (prev != null) {
             val moved = prev.distanceTo(loc)
@@ -165,7 +167,7 @@ class TrackingService : Service(), LocationListener {
             put("t", System.currentTimeMillis())
         })
         // Send the first position (and the first good one after a rough one) right away instead of waiting minutes
-        if (!sentFirstFix || (prev != null && prev.hasAccuracy() && prev.accuracy > 250)) {
+        if (!sentFirstFix || System.currentTimeMillis() < fastUntil || (prev != null && prev.hasAccuracy() && prev.accuracy > 250)) {
             sentFirstFix = true
             syncSoon()
         }
@@ -189,9 +191,31 @@ class TrackingService : Service(), LocationListener {
 
     private fun nextInterval(): Long = when {
         uiVisible -> 8_000L                                              // screen open: chat feels live
+        System.currentTimeMillis() < fastUntil -> 10_000L                // parent pressed Refresh
         !Store.approved -> 20_000L                                       // waiting for the parent to approve
         System.currentTimeMillis() - lastMoveAt < 3 * 60_000 -> 45_000L  // moving
-        else -> 240_000L                                                 // sitting still (saves battery + free server quota)
+        else -> 120_000L                                                 // sitting still
+    }
+
+    @Volatile private var fastUntil = 0L
+    @Volatile private var forceNextFix = false
+
+    /** Parent pressed Refresh: take a fresh position now (even if the child hasn't moved) and report quickly. */
+    private fun onLocateRequest(seconds: Int) {
+        val wasFast = System.currentTimeMillis() < fastUntil
+        fastUntil = System.currentTimeMillis() + seconds * 1000L
+        if (wasFast || !hasFineLocation(this)) return
+        forceNextFix = true
+        handler.post {
+            try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    for (p in providers()) lm.getCurrentLocation(p, null, mainExecutor) { loc -> if (loc != null) onLocationChanged(loc) }
+                } else {
+                    providers().mapNotNull { p -> try { lm.getLastKnownLocation(p) } catch (_: SecurityException) { null } }
+                        .maxByOrNull { it.time }?.let { onLocationChanged(it) }
+                }
+            } catch (_: SecurityException) {}
+        }
     }
 
     /** Set when something must be sent soon (first fix, approval just given, more cached points). */
@@ -252,6 +276,8 @@ class TrackingService : Service(), LocationListener {
         Store.lastSyncOk = System.currentTimeMillis()
         Store.lastError = ""
         Store.approved = approved
+        val locate = r.body.optInt("locate_s", 0)
+        if (locate > 0) onLocateRequest(locate)
         if (approved && !wasApproved && Store.queue().length() > 0) urgent = true  // just approved: send position now
         Store.name = r.body.optString("name", Store.name)
         Store.family = r.body.optString("family", Store.family)

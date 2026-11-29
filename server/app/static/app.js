@@ -142,24 +142,65 @@ function renderKids() {
   const d = S.data;
   const approved = d.children.filter((k) => k.approved);
   const pending = d.children.filter((k) => !k.approved);
-  $('#kidCount').textContent = `${approved.length} connected`;
+  $('#kidCount').textContent = String(approved.length);
+  $('#kidCount').title = `${approved.length} connected`;
   let h = pending.map((k) => `<div class="pending"><b>📱 ${esc(k.name)}</b> wants to join your family.
     <div class="row"><button class="btn green sm" data-approve="${k.id}">✔ Approve</button><button class="btn sm" data-reject="${k.id}">✕ Reject</button></div></div>`).join('');
+  const from = distPlace();
   h += approved.map((k) => {
     const off = ['offline', 'nodata'].includes(k.state);
+    const m = from && k.dist ? k.dist[String(from.id)] : null;
+    const fixAge = k.last_fix ? Math.max(0, Math.round((Date.now() - new Date(k.last_fix)) / 1000)) : null;
+    const distLine = m == null ? '' : `<div class="dist">📏 ${yards(m)} ${m <= from.radius ? `<small>(at ${esc(from.name)})</small>` : `<small>from ${esc(from.name)}</small>`}
+      ${fixAge != null ? `<small class="${fixAge < 120 ? 'fresh' : ''}"> · location ${ago(fixAge)}</small>` : ''}</div>`;
     const meta = [k.trip ? `${km(k.trip.remaining_m)} left` : k.since ? `since ${tm(k.since)}` : '',
       k.battery != null ? `🔋 ${k.battery}%` : '', ago(k.seconds_ago)].filter(Boolean).join(' · ');
     return `<div class="kid ${k.id === S.sel ? 'on' : ''}" data-kid="${k.id}">
       <div class="av" style="background:${esc(k.color)}">${esc(k.name[0])}<span class="b ${off ? 'off' : ''}"></span></div>
       <div><div class="nm">${esc(k.name)} ${k.unread ? `<span class="unread">${k.unread}</span>` : ''}</div>
       <div class="st s-${k.state}">${esc(stateText(k))}${k.trip ? ` · ETA ${mins(k.trip.eta_s)}` : ''}</div>
-      <div class="meta">${esc(meta)}</div></div></div>`;
+      ${distLine}<div class="meta">${esc(meta)}</div></div></div>`;
   }).join('');
   if (!d.children.length) {
     h = `<div class="empty">No children yet.<br><br>${d.places.length ? '' : '<b>Step 1:</b> add your Home in <b>Places</b>.<br>'}<b>${d.places.length ? 'Next' : 'Step 2'}:</b> tap <b>Add a child</b> to pair their phone.</div>`;
   }
   $('#kids').innerHTML = h;
 }
+// ---------- distance + refresh ----------
+function yards(m) {
+  const y = m * 1.0936;
+  const yTxt = y < 1000 ? Math.round(y / 10) * 10 : Math.round(y / 50) * 50;
+  return `≈ ${yTxt.toLocaleString()} yards` + (m >= 1000 ? ` (${(m / 1000).toFixed(1)} km)` : '');
+}
+function distPlace() {
+  const ps = S.data ? S.data.places : [];
+  if (!ps.length) return null;
+  let id = null;
+  try { id = +localStorage.getItem('wh_dist_from'); } catch {}
+  return ps.find((p) => p.id === id) || ps.find((p) => p.kind === 'school') || ps.find((p) => p.kind === 'home') || ps[0];
+}
+function renderDistBar() {
+  const ps = S.data.places, cur = distPlace();
+  $('#distBar').hidden = !ps.length;
+  const sel = $('#distFrom');
+  const html = ps.map((p) => `<option value="${p.id}" ${cur && p.id === cur.id ? 'selected' : ''}>${KIND_ICON[p.kind]} ${esc(p.name)}</option>`).join('');
+  if (sel.innerHTML !== html) sel.innerHTML = html;
+  const until = S.data.locating_until ? new Date(S.data.locating_until) : null;
+  const left = until ? Math.round((until - Date.now()) / 1000) : 0;
+  $('#locating').hidden = left <= 0;
+  if (left > 0) $('#locating').innerHTML = `📡 <b>Asking all phones for their location…</b><br>Phones answer at their next check-in (within about 2 min). Updates every 5 s.`;
+  $('#refreshBtn').disabled = left > 150;
+}
+$('#distFrom').onchange = (e) => { try { localStorage.setItem('wh_dist_from', e.target.value); } catch {} renderKids(); };
+$('#refreshBtn').onclick = async () => {
+  try {
+    $('#refreshBtn').disabled = true;
+    await api('POST', '/api/locate-all');
+    await refresh();
+    toast('Asked all phones for a fresh location');
+  } catch (e) { toast(e.message, true); $('#refreshBtn').disabled = false; }
+};
+
 $('#kids').addEventListener('click', async (e) => {
   const a = e.target.closest('[data-approve]'), r = e.target.closest('[data-reject]'), k = e.target.closest('[data-kid]');
   try {
@@ -397,7 +438,7 @@ async function refresh() {
     $('#livePill').innerHTML = '<span class="live"></span>Live · ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
     if (S.sel && !S.data.children.some((c) => c.id === S.sel)) S.sel = null;
     if (!S.sel) { const first = S.data.children.find((c) => c.approved); if (first) { S.sel = first.id; loadChat(); drawTrail(); } }
-    renderKids(); renderDetail(); drawMap(); renderSos();
+    renderDistBar(); renderKids(); renderDetail(); drawMap(); renderSos();
   } catch (e) {
     $('#livePill').innerHTML = '<span class="live bad"></span>Reconnecting…';
   }
@@ -409,6 +450,12 @@ async function start() {
   S.fitted = false;
   await refresh();
   clearInterval(S.timer);
-  S.timer = setInterval(() => { refresh(); if (++trailTick % 6 === 0) drawTrail(); }, 10000);
+  // every 5 s while phones are being asked for location (Refresh), otherwise every 10 s
+  S.timer = setInterval(() => {
+    trailTick++;
+    const fast = S.data && S.data.locating_until && new Date(S.data.locating_until) > Date.now();
+    if (fast || trailTick % 2 === 0) refresh();
+    if (trailTick % 12 === 0) drawTrail();
+  }, 5000);
 }
 if (TOKEN) start(); else $('#auth').hidden = false;

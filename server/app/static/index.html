@@ -44,7 +44,10 @@
   <div class="grid">
     <aside class="col">
       <div class="card grow">
-        <h2>👧 Children <span class="n" id="kidCount"></span></h2>
+        <h2>👧 Children <span class="n" id="kidCount"></span>
+          <button class="btn sm blue" id="refreshBtn" style="margin-left:auto" title="Ask every phone for its location now">🔄 Refresh</button></h2>
+        <div class="distbar" id="distBar" hidden><label for="distFrom">📏 Distance from</label><select id="distFrom"></select></div>
+        <div class="locating" id="locating" hidden></div>
         <div id="kids"></div>
         <div class="stack">
           <button class="btn blue" id="broadcastBtn">📣 Message all children</button>

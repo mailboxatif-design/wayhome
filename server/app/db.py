@@ -133,6 +133,13 @@ class Message(Base):
     acked: Mapped[bool] = mapped_column(Boolean, default=False)  # SOS acknowledged by parent
 
 
+class LocateRequest(Base):
+    """Parent pressed Refresh: phones should send a fresh location quickly until this time."""
+    __tablename__ = "locate_requests"
+    family_id: Mapped[int] = mapped_column(ForeignKey("families.id", ondelete="CASCADE"), primary_key=True)
+    until: Mapped[dt.datetime] = mapped_column(DateTime)
+
+
 def init_db():
     Base.metadata.create_all(engine)
 
