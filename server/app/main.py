@@ -20,17 +20,30 @@ from sqlalchemy.orm import Session
 from .db import Child, Event, Family, Message, Ping, Place, SessionLocal, delete_child_data, init_db, utcnow
 from .tracking import apply_pings, iso, status_of
 
+CONFIG_PROBLEMS: List[str] = []
 SECRET = os.getenv("SECRET_KEY") or ""
 if not SECRET:
-    if os.getenv("DATABASE_URL"):
-        raise RuntimeError("SECRET_KEY must be set in production (Render sets it automatically from render.yaml)")
+    if os.getenv("DATABASE_URL") or os.getenv("VERCEL"):
+        # Don't crash: report it clearly on every page instead (see middleware below)
+        CONFIG_PROBLEMS.append("SECRET_KEY is missing. Add it in the hosting settings (Environment Variables) and redeploy.")
     SECRET = "dev-only-" + hashlib.sha256(b"wayhome-local").hexdigest()
+if os.getenv("VERCEL") and not os.getenv("DATABASE_URL"):
+    CONFIG_PROBLEMS.append("DATABASE_URL is missing. Add the Supabase connection string (port 6543) and redeploy.")
+if "[" in os.getenv("DATABASE_URL", "") or "YOUR" in os.getenv("DATABASE_URL", ""):
+    CONFIG_PROBLEMS.append("DATABASE_URL still contains the placeholder [YOUR-PASSWORD]. Put the real database password in.")
 TOKEN_DAYS = 60
 KEEP_PINGS_DAYS = 30
 COLORS = ["#ea580c", "#2563eb", "#16a34a", "#9333ea", "#db2777", "#0891b2", "#ca8a04", "#4f46e5"]
 
 app = FastAPI(title="WayHome", docs_url="/api/docs", redoc_url=None)
 STATIC = Path(__file__).parent / "static"
+
+
+@app.middleware("http")
+async def _config_guard(request: Request, call_next):
+    if CONFIG_PROBLEMS and request.url.path != "/api/health":
+        return JSONResponse({"detail": "Server setup problem: " + " ".join(CONFIG_PROBLEMS)}, status_code=503)
+    return await call_next(request)
 
 
 _db_ready = False
@@ -454,7 +467,31 @@ def device_unpair(child: Child = Depends(device_child), db: Session = Depends(ge
 # ---------------- misc ----------------
 @app.get("/api/health")
 def health():
-    return {"ok": True, "app": "WayHome"}
+    """Shows whether the server and the database are working (no secrets are shown)."""
+    out = {"app": "WayHome", "config_problems": CONFIG_PROBLEMS, "database": "not checked"}
+    if not CONFIG_PROBLEMS:
+        try:
+            db = SessionLocal()
+            try:
+                global _db_ready
+                if not _db_ready:
+                    init_db()
+                    _db_ready = True
+                db.execute(select(Family.id).limit(1))
+                out["database"] = "ok"
+            finally:
+                db.close()
+        except Exception as e:  # report the kind of problem, never the password
+            msg = str(e).split("\n")[0]
+            if "password authentication failed" in msg:
+                msg = "wrong database password in DATABASE_URL"
+            elif "could not translate host name" in msg or "Name or service not known" in msg:
+                msg = "database host name in DATABASE_URL is wrong"
+            elif "Tenant or user not found" in msg:
+                msg = "database user name in DATABASE_URL is wrong (should be postgres.<project-id>)"
+            out["database"] = "error: " + msg[:200]
+    out["ok"] = not CONFIG_PROBLEMS and out["database"] == "ok"
+    return out
 
 
 @app.exception_handler(Exception)
@@ -463,7 +500,7 @@ def _unhandled(request: Request, exc: Exception):
     return JSONResponse({"detail": "Server error, please try again"}, status_code=500)
 
 
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.mount("/static", StaticFiles(directory=STATIC, check_dir=False), name="static")
 
 
 @app.get("/")
