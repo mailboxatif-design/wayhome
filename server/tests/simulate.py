@@ -136,5 +136,12 @@ call("DELETE", f"/api/children/{kid['id']}", token=tok)
 call("POST", "/api/device/sync", {"pings": []}, device=dev, expect=401)
 check("removed phone is rejected", True)
 
+print("Clean up test accounts")
+call("POST", "/api/account/delete", {"password": "wrong"}, token=tok, expect=401)
+call("POST", "/api/account/delete", {"password": "secret123"}, token=tok)
+call("POST", "/api/account/delete", {"password": "secret123"}, token=other)
+call("POST", "/api/auth/login", {"email": email, "password": "secret123"}, expect=401)
+check("test accounts deleted", True)
+
 print("\nALL PASSED" if OK else "\nSOME CHECKS FAILED")
 sys.exit(0 if OK else 1)

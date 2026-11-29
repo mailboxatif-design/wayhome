@@ -284,8 +284,16 @@ function showCode() {
     <li>Open it and enter this <b>family code</b> and the child's name:</li></ol>
     <div class="code">${esc(S.data.family.code)}</div>
     <ol class="steps" start="3"><li>Allow location <b>"All the time"</b> when the app asks.</li><li>The phone appears on the left. Tap <b>Approve</b>.</li></ol>
-    <div class="foot"><button class="btn" id="newCode">🔄 New code</button><button class="btn blue" data-x>Done</button></div>`);
+    <div class="foot"><button class="btn" id="newCode">🔄 New code</button><button class="btn blue" data-x>Done</button></div>
+    <p class="center" style="margin-top:14px"><a href="#" id="delAcct" class="muted">Delete my family account…</a></p>`);
   $('[data-x]', m).onclick = closeModal;
+  $('#delAcct').onclick = async (e) => {
+    e.preventDefault();
+    const pw = prompt('This permanently deletes your account, all children, places, messages and location history.\n\nType your password to confirm:');
+    if (!pw) return;
+    try { await api('POST', '/api/account/delete', { password: pw }); closeModal(); logout(); toast('Account deleted'); }
+    catch (err) { toast(err.message, true); }
+  };
   $('#newCode').onclick = async () => {
     if (!confirm('Make a new code? The old code will stop working (already-paired phones keep working).')) return;
     const r = await api('POST', '/api/family/new-code'); S.data.family.code = r.code; showCode();

@@ -208,6 +208,24 @@ def overview(fam: Family = Depends(parent_family), db: Session = Depends(get_db)
     }
 
 
+class DeleteAccountIn(BaseModel):
+    password: str
+
+
+@app.post("/api/account/delete")
+def delete_account(body: DeleteAccountIn, fam: Family = Depends(parent_family), db: Session = Depends(get_db)):
+    """Permanently delete the family account and everything recorded about its children."""
+    if not check_pw(body.password, fam.pw_hash):
+        raise HTTPException(401, "Wrong password")
+    for cid in db.scalars(select(Child.id).where(Child.family_id == fam.id)).all():
+        delete_child_data(db, cid)
+    db.execute(delete(Message).where(Message.family_id == fam.id))
+    db.execute(delete(Place).where(Place.family_id == fam.id))
+    db.execute(delete(Family).where(Family.id == fam.id))
+    db.commit()
+    return {"ok": True}
+
+
 @app.post("/api/family/new-code")
 def regenerate_code(fam: Family = Depends(parent_family), db: Session = Depends(get_db)):
     fam.code = new_family_code(db)
