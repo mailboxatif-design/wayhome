@@ -124,6 +124,8 @@ print("Arrive home today")
 rest = [(route[i], start + i * 60) for i in range(13, 31)]
 s = call("POST", "/api/device/sync", {"pings": [{"lat": a[0], "lon": a[1], "acc": 10, "t": int(min(t, now) * 1000)} for a, t in rest]}, device=dev)
 check("state = home", s["status"]["state"] == "home", s["status"]["state"])
+s = call("POST", "/api/device/sync", {"pings": [{"lat": HOME[0] + 0.01, "lon": HOME[1], "acc": 1500, "t": int(now * 1000) + 1000}]}, device=dev)
+check("rough tower position does not count as leaving home", s["status"]["state"] == "home", s["status"]["state"])
 tr = call("GET", f"/api/children/{kid['id']}/trail?hours=30", token=tok)
 check("timeline has leave + arrive events", [e["kind"] for e in tr["events"]][-2:] == ["leave", "arrive"])
 

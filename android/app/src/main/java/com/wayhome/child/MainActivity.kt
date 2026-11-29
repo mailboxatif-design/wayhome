@@ -89,7 +89,9 @@ class MainActivity : Activity() {
 
     private fun permState(): JSONObject {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
+        val lm = getSystemService(LOCATION_SERVICE) as android.location.LocationManager
         return JSONObject()
+            .put("locationOn", lm.isLocationEnabled)
             .put("location", granted(Manifest.permission.ACCESS_FINE_LOCATION))
             .put("background", Build.VERSION.SDK_INT < 29 || granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
             .put("notifications", Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS))
@@ -172,6 +174,11 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun openSettings() = runOnUiThread { openAppSettings() }
+
+        @JavascriptInterface
+        fun openLocationSettings() = runOnUiThread {
+            try { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) } catch (_: Exception) {}
+        }
 
         @JavascriptInterface
         fun startSharing() = runOnUiThread {

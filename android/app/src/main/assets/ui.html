@@ -205,7 +205,8 @@ function renderSetup() {
     row(p.notifications, '🔔', '3. Notifications', 'To see messages from your parents.', 'WH.askNotifications()', 'Allow') +
     row(p.battery, '🔋', '4. Battery: no limits', 'Stops the phone from turning sharing off.', 'WH.askBattery()', 'Set');
   const allOk = p.location && p.background && p.notifications && p.battery;
-  $('#permHelp').innerHTML = !p.location ? 'Tap <b>Allow</b> and choose <b>While using the app</b> or <b>Precise</b>.'
+  $('#permHelp').innerHTML = !p.locationOn ? '⚠ <b>Location is switched OFF</b> on this phone. <a href="#" onclick="WH.openLocationSettings();return false">Turn it on</a> (or pull down the top bar and tap the <b>Location</b> icon).'
+    : !p.location ? 'Tap <b>Allow</b> and choose <b>While using the app</b> or <b>Precise</b>.'
     : !p.background ? 'On the next screen choose <b>Allow all the time</b>, then come back. If nothing opens, tap <a href="#" onclick="WH.openSettings();return false">open settings</a> → Location → Allow all the time.'
     : allOk ? 'All set! 🎉' : 'Steps 3 and 4 are strongly recommended.';
   $('#setupDone').disabled = !p.location;
@@ -252,10 +253,16 @@ function renderHome() {
   const secs = S.lastSyncOk ? Math.round((Date.now() - S.lastSyncOk) / 1000) : null;
   const perms = S.perms;
   let foot = '', bad = false;
-  if (!perms.background) { foot = '⚠ Location is only shared while the app is open. Tap ⚙ to fix.'; bad = true; }
+  if (!perms.locationOn) { foot = '⚠ Location is switched OFF on this phone. Tap here to turn it on.'; bad = true; }
+  else if (!perms.background) { foot = '⚠ Location is only shared while the app is open. Tap ⚙ to fix.'; bad = true; }
   else if (S.lastError) { foot = '⚠ ' + S.lastError + (S.queued ? ` · ${S.queued} location${S.queued > 1 ? 's' : ''} saved, will send later` : ''); bad = true; }
   else foot = secs == null ? 'Connecting…' : `✓ Shared with family ${secs < 60 ? 'just now' : Math.round(secs / 60) + ' min ago'}`;
   $('#syncFoot').textContent = foot; $('#syncFoot').className = 'foot' + (bad ? ' bad' : '');
+  $('#syncFoot').onclick = !perms.locationOn ? () => WH.openLocationSettings() : null;
+  if (st.lat == null && perms.locationOn && secs != null) {
+    $('#statusCard').innerHTML = `<div class="place idle"><div class="big">📍 Finding your location…</div>
+      <div style="font-size:13px;opacity:.95;margin-top:6px;line-height:1.45">Usually takes a few seconds. If it's slow: go near a window or outside, and make sure <b>Wi-Fi is ON</b> (it helps find the location even without connecting).</div></div>`;
+  }
   const unseen = S.messages.filter((m) => m.sender === 'parent' && m.id > seenMsgs).length;
   $('#chatDot').hidden = !unseen || tab === 'chat';
 }

@@ -107,27 +107,45 @@ class TrackingService : Service(), LocationListener {
     }
 
     // ---------------- location ----------------
+    /** All location sources this phone has: GPS (precise, slow indoors), network + fused (fast, Wi-Fi/towers). */
+    private fun providers(): List<String> {
+        val all = lm.allProviders
+        val wanted = mutableListOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        if (Build.VERSION.SDK_INT >= 31) wanted.add(LocationManager.FUSED_PROVIDER)
+        return wanted.filter { all.contains(it) }
+    }
+
     private fun startLocation() {
         if (listening || !hasFineLocation(this)) return
         try {
-            for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
-                if (lm.allProviders.contains(p)) lm.requestLocationUpdates(p, 15_000L, 10f, this, Looper.getMainLooper())
-            }
-            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-                .mapNotNull { p -> try { lm.getLastKnownLocation(p) } catch (_: SecurityException) { null } }
-                .maxByOrNull { it.time }
-                ?.takeIf { System.currentTimeMillis() - it.time < 5 * 60_000 }
+            for (p in providers()) lm.requestLocationUpdates(p, 15_000L, 10f, this, Looper.getMainLooper())
+            // 1) instant: the last place the phone already knows (any app may have found it)
+            providers().mapNotNull { p -> try { lm.getLastKnownLocation(p) } catch (_: SecurityException) { null } }
+                .filter { System.currentTimeMillis() - it.time < 10 * 60_000 }
+                .minByOrNull { if (it.hasAccuracy()) it.accuracy else 9999f }
                 ?.let { onLocationChanged(it) }
+            // 2) fast fresh fix from Wi-Fi / mobile towers, without waiting for GPS satellites
+            if (Build.VERSION.SDK_INT >= 30) {
+                for (p in providers().filter { it != LocationManager.GPS_PROVIDER }) {
+                    lm.getCurrentLocation(p, null, mainExecutor) { loc -> if (loc != null) onLocationChanged(loc) }
+                }
+            }
             listening = true
         } catch (e: SecurityException) {
             Store.lastError = "Location permission is off"
         }
     }
 
+    private var sentFirstFix = false
+
     override fun onLocationChanged(loc: Location) {
-        if (loc.hasAccuracy() && loc.accuracy > 250) return  // too rough to be useful
         val prev = lastQueued
-        if (prev != null) {
+        // Accept a rough first position (up to 2 km) so parents see something at once; after that only good fixes.
+        val limit = if (prev == null) 2000f else 250f
+        if (loc.hasAccuracy() && loc.accuracy > limit) return
+        if (prev != null && prev.hasAccuracy() && prev.accuracy > 250 && (!loc.hasAccuracy() || loc.accuracy < prev.accuracy)) {
+            // the first position was rough and this one is better: always take it
+        } else if (prev != null) {
             val moved = prev.distanceTo(loc)
             val secs = (loc.time - prev.time) / 1000
             if (moved < 15 && secs < 90) return            // nothing new, save battery and data
@@ -142,6 +160,11 @@ class TrackingService : Service(), LocationListener {
             put("battery", battery())
             put("t", System.currentTimeMillis())
         })
+        // Send the first position (and the first good one after a rough one) right away instead of waiting minutes
+        if (!sentFirstFix || (prev != null && prev.hasAccuracy() && prev.accuracy > 250)) {
+            sentFirstFix = true
+            handler.post { scheduleSync(1_500) }
+        }
     }
 
     @Deprecated("Deprecated in Java")

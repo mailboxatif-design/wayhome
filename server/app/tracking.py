@@ -74,6 +74,8 @@ def apply_pings(db: Session, child: Child, pings: List[dict]) -> int:
         if pg.get("battery") is not None:
             child.last_battery = pg["battery"]
         child.last_fix_at = t
+        if (pg.get("acc") or 0) > 250:
+            continue  # rough Wi-Fi/tower position: show it on the map, but don't decide arrived/left from it
 
         here = _place_at(places, pg["lat"], pg["lon"], child.at_place_id)
         if here is not None and here.id != child.at_place_id:
