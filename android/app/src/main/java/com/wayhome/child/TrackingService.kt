@@ -150,7 +150,11 @@ class TrackingService : Service(), LocationListener {
             val secs = (loc.time - prev.time) / 1000
             if (moved < 15 && secs < 90) return            // nothing new, save battery and data
             if (loc.hasAccuracy() && prev.hasAccuracy() && loc.accuracy > prev.accuracy * 2 && secs < 30) return
-            if (moved > 40) lastMoveAt = System.currentTimeMillis()
+            if (moved > 40) {
+                val wasStill = System.currentTimeMillis() - lastMoveAt >= 3 * 60_000
+                lastMoveAt = System.currentTimeMillis()
+                if (wasStill) syncSoon()  // just started moving (e.g. left school): tell parents now, not in 4 minutes
+            }
         }
         lastQueued = loc
         Store.enqueue(JSONObject().apply {
@@ -163,7 +167,7 @@ class TrackingService : Service(), LocationListener {
         // Send the first position (and the first good one after a rough one) right away instead of waiting minutes
         if (!sentFirstFix || (prev != null && prev.hasAccuracy() && prev.accuracy > 250)) {
             sentFirstFix = true
-            handler.post { scheduleSync(1_500) }
+            syncSoon()
         }
     }
 
@@ -185,18 +189,31 @@ class TrackingService : Service(), LocationListener {
 
     private fun nextInterval(): Long = when {
         uiVisible -> 8_000L                                              // screen open: chat feels live
+        !Store.approved -> 20_000L                                       // waiting for the parent to approve
         System.currentTimeMillis() - lastMoveAt < 3 * 60_000 -> 45_000L  // moving
         else -> 240_000L                                                 // sitting still (saves battery + free server quota)
     }
 
+    /** Set when something must be sent soon (first fix, approval just given, more cached points). */
+    @Volatile private var urgent = false
+
+    private fun syncSoon() {
+        urgent = true
+        handler.post { if (!syncing) scheduleSync(1_500) }  // if a sync is running, it re-syncs right after
+    }
+
     private fun syncNow() {
         if (!listening) startLocation()
-        if (syncing) { scheduleSync(nextInterval()); return }
+        if (syncing) { urgent = true; return }
         syncing = true
+        urgent = false
         io.execute {
             try { doSync() } finally {
                 syncing = false
-                handler.post { if (Store.paired) scheduleSync(nextInterval()) else stopSelf() }
+                handler.post {
+                    if (!Store.paired) stopSelf()
+                    else scheduleSync(if (urgent) 1_500 else nextInterval())
+                }
             }
         }
     }
@@ -228,10 +245,14 @@ class TrackingService : Service(), LocationListener {
             Store.changed()
             return
         }
-        if (n > 0) Store.dropQueued(n)
+        val wasApproved = Store.approved
+        val approved = r.body.optBoolean("approved")
+        // The server only stores locations after approval, so keep them on the phone until then
+        if (n > 0 && approved) Store.dropQueued(n)
         Store.lastSyncOk = System.currentTimeMillis()
         Store.lastError = ""
-        Store.approved = r.body.optBoolean("approved")
+        Store.approved = approved
+        if (approved && !wasApproved && Store.queue().length() > 0) urgent = true  // just approved: send position now
         Store.name = r.body.optString("name", Store.name)
         Store.family = r.body.optString("family", Store.family)
         r.body.optJSONObject("status")?.let { Store.status = it.toString(); updateNotification(it) }
@@ -245,7 +266,7 @@ class TrackingService : Service(), LocationListener {
             }
         }
         Store.changed()
-        if (q.length() > n) handler.post { scheduleSync(1_000) }  // more cached points to send
+        if (approved && q.length() > n) urgent = true  // more cached points to send
     }
 
     // ---------------- notifications ----------------
