@@ -521,6 +521,13 @@ def _unhandled(request: Request, exc: Exception):
 app.mount("/static", StaticFiles(directory=STATIC, check_dir=False), name="static")
 
 
+@app.get("/app")
+def download_child_app():
+    """Short link for the child's phone: wayhome-one.vercel.app/app"""
+    return FileResponse(STATIC / "WayHome.apk", media_type="application/vnd.android.package-archive",
+                        filename="WayHome.apk")
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")

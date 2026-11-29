@@ -280,7 +280,9 @@ $('#broadcastBtn').onclick = () => {
 // ---------- family code / add child ----------
 function showCode() {
   const m = modal(`<h2>➕ Add a child's phone</h2>
-    <ol class="steps"><li>Install the <b>WayHome</b> app on your child's Android phone.</li>
+    <ol class="steps"><li>On your child's Android phone, open Chrome and go to:<br>
+      <b style="font-size:18px">${esc(location.host)}/app</b><br>
+      <span class="muted">It downloads WayHome.apk. Tap it → allow "Install unknown apps" → Install.</span></li>
     <li>Open it and enter this <b>family code</b> and the child's name:</li></ol>
     <div class="code">${esc(S.data.family.code)}</div>
     <ol class="steps" start="3"><li>Allow location <b>"All the time"</b> when the app asks.</li><li>The phone appears on the left. Tap <b>Approve</b>.</li></ol>
