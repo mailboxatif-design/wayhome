@@ -33,12 +33,15 @@ app = FastAPI(title="WayHome", docs_url="/api/docs", redoc_url=None)
 STATIC = Path(__file__).parent / "static"
 
 
-@app.on_event("startup")
-def _startup():
-    init_db()
+_db_ready = False
 
 
 def get_db():
+    # Create tables on first use (serverless hosts like Vercel may not run startup events)
+    global _db_ready
+    if not _db_ready:
+        init_db()
+        _db_ready = True
     db = SessionLocal()
     try:
         yield db

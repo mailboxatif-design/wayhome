@@ -163,7 +163,7 @@ class TrackingService : Service(), LocationListener {
     private fun nextInterval(): Long = when {
         uiVisible -> 8_000L                                              // screen open: chat feels live
         System.currentTimeMillis() - lastMoveAt < 3 * 60_000 -> 45_000L  // moving
-        else -> 120_000L                                                 // sitting still
+        else -> 240_000L                                                 // sitting still (saves battery + free server quota)
     }
 
     private fun syncNow() {

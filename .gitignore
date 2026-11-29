@@ -1,5 +1,7 @@
 # Python
 server/.venv/
+server/.venv312/
+.vercel/
 __pycache__/
 *.pyc
 server/wayhome.db

@@ -6,6 +6,7 @@ from typing import Optional
 from sqlalchemy import (Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text,
                         create_engine, delete, event)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy.pool import NullPool
 
 DB_URL = os.getenv("DATABASE_URL", "sqlite:///./wayhome.db")
 if DB_URL.startswith("postgres://"):
@@ -19,8 +20,11 @@ if DB_URL.startswith("sqlite"):
     @event.listens_for(engine, "connect")
     def _sqlite_fk(conn, _rec):  # SQLite ignores ON DELETE CASCADE unless this is on
         conn.execute("PRAGMA foreign_keys=ON")
+elif os.getenv("VERCEL"):
+    # Serverless: don't keep connections between requests; Supabase's pooler (port 6543) does the pooling.
+    # prepare_threshold=None keeps it compatible with the pooler.
+    engine = create_engine(DB_URL, poolclass=NullPool, connect_args={"prepare_threshold": None})
 else:
-    # prepare_threshold=None keeps it compatible with Supabase's connection pooler
     engine = create_engine(DB_URL, pool_pre_ping=True, pool_recycle=300, pool_size=5, max_overflow=5,
                            connect_args={"prepare_threshold": None})
 
